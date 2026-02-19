@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "./ui/button";
+import { Toaster } from "./ui/sonner";
 
 const navItems = [
   { to: "/", icon: LayoutDashboard, label: "대시보드" },
@@ -26,6 +27,7 @@ export function Layout() {
 
   return (
     <div className="flex h-screen overflow-hidden bg-gray-50">
+      <Toaster position="top-right" />
       {/* Mobile Sidebar Overlay */}
       {sidebarOpen && (
         <div

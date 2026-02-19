@@ -28,7 +28,9 @@ import {
 } from "../components/ui/select";
 import { Label } from "../components/ui/label";
 import { Textarea } from "../components/ui/textarea";
-import { Plus, Search, Eye, Edit, Trash2, Users, Target, TrendingUp } from "lucide-react";
+import { Plus, Search, Eye, Edit, Trash2, Users, Target, TrendingUp, Upload, Download, AlertCircle } from "lucide-react";
+import { toast } from "sonner";
+import * as XLSX from "xlsx";
 
 // Mock data
 const events = [
@@ -96,16 +98,134 @@ const statusConfig = {
   closed: { label: "종료", color: "bg-gray-100 text-gray-600" },
 };
 
+// 타입 매핑
+const typeMapping: Record<string, string> = {
+  "온라인": "온라인",
+  "오프라인": "오프라인",
+  "LIVE": "LIVE",
+  "online": "온라인",
+  "offline": "오프라인",
+  "live": "LIVE",
+};
+
+// 상태 매핑
+const statusMapping: Record<string, string> = {
+  "준비중": "draft",
+  "모집중": "open",
+  "진행중": "running",
+  "종료": "closed",
+  "draft": "draft",
+  "open": "open",
+  "running": "running",
+  "closed": "closed",
+};
+
 export function Events() {
   const [searchQuery, setSearchQuery] = useState("");
   const [filterStatus, setFilterStatus] = useState("all");
   const [selectedEvent, setSelectedEvent] = useState<typeof events[0] | null>(null);
+  const [eventsList, setEventsList] = useState(events);
+  const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
+  const [uploadedFileName, setUploadedFileName] = useState("");
 
-  const filteredEvents = events.filter((event) => {
+  const filteredEvents = eventsList.filter((event) => {
     const matchesSearch = event.title.toLowerCase().includes(searchQuery.toLowerCase());
     const matchesStatus = filterStatus === "all" || event.status === filterStatus;
     return matchesSearch && matchesStatus;
   });
+
+  // 엑셀 템플릿 다운로드
+  const handleDownloadTemplate = () => {
+    const templateData = [
+      {
+        "이벤트명": "봄맞이 10km 챌린지",
+        "타입": "온라인",
+        "상태": "진행중",
+        "시작일": "2026-02-01",
+        "종료일": "2026-02-28",
+        "참가자": 4523,
+        "완료율": 68.5,
+        "인증수": 12847,
+      },
+      {
+        "이벤트명": "한강 나이트런",
+        "타입": "오프라인",
+        "상태": "모집중",
+        "시작일": "2026-03-01",
+        "종료일": "2026-03-01",
+        "참가자": 0,
+        "완료율": 0,
+        "인증수": 0,
+      },
+    ];
+
+    const ws = XLSX.utils.json_to_sheet(templateData);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "이벤트");
+    XLSX.writeFile(wb, "이벤트_업로드_템플릿.xlsx");
+    toast.success("템플릿 파일이 다운로드되었습니다");
+  };
+
+  // 엑셀 파일 업로드 처리
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setUploadedFileName(file.name);
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      try {
+        const data = new Uint8Array(event.target?.result as ArrayBuffer);
+        const workbook = XLSX.read(data, { type: "array" });
+        const sheetName = workbook.SheetNames[0];
+        const worksheet = workbook.Sheets[sheetName];
+        const jsonData = XLSX.utils.sheet_to_json(worksheet);
+
+        // 데이터 검증 및 변환
+        const newEvents = jsonData.map((row: any, index: number) => {
+          // 필수 필드 검증
+          if (!row["이벤트명"]) {
+            throw new Error(`${index + 2}행: 이벤트명이 필요합니다`);
+          }
+
+          // 타입 변환
+          const rawType = String(row["타입"] || "온라인").trim();
+          const type = typeMapping[rawType] || "온라인";
+
+          // 상태 변환
+          const rawStatus = String(row["상태"] || "준비중").trim();
+          const status = statusMapping[rawStatus] || "draft";
+
+          return {
+            id: eventsList.length + index + 1,
+            title: String(row["이벤트명"]).trim(),
+            type,
+            status,
+            startDate: row["시작일"] ? String(row["시작일"]).trim() : "2026-01-01",
+            endDate: row["종료일"] ? String(row["종료일"]).trim() : "2026-12-31",
+            participants: Number(row["참가자"]) || 0,
+            completionRate: Number(row["완료율"]) || 0,
+            verifications: Number(row["인증수"]) || 0,
+          };
+        });
+
+        // 이벤트 목록에 추가
+        setEventsList([...eventsList, ...newEvents]);
+        toast.success(`${newEvents.length}개의 이벤트가 추가되었습니다`);
+        setIsUploadDialogOpen(false);
+        setUploadedFileName("");
+
+        // 파일 입력 초기화
+        e.target.value = "";
+      } catch (error: any) {
+        console.error("Excel upload error:", error);
+        toast.error(error.message || "엑셀 파일 업로드 중 오류가 발생했습니다");
+      }
+    };
+
+    reader.readAsArrayBuffer(file);
+  };
 
   return (
     <div className="space-y-6">
@@ -114,88 +234,146 @@ export function Events() {
           <h1 className="text-2xl font-bold text-gray-900">이벤트 관리</h1>
           <p className="text-sm text-gray-500 mt-1">러닝 이벤트와 챌린지를 관리하세요</p>
         </div>
-        <Dialog>
-          <DialogTrigger asChild>
-            <Button className="w-full sm:w-auto">
-              <Plus className="h-4 w-4 mr-2" />
-              이벤트 생성
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle>새 이벤트 생성</DialogTitle>
-              <DialogDescription>새로운 러닝 이벤트를 생성합니다</DialogDescription>
-            </DialogHeader>
-            <div className="space-y-4 py-4">
-              <div className="space-y-2">
-                <Label htmlFor="title">이벤트 제목</Label>
-                <Input id="title" placeholder="이벤트 제목을 입력하세요" />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
+        <div className="flex gap-2 w-full sm:w-auto">
+          <Dialog open={isUploadDialogOpen} onOpenChange={setIsUploadDialogOpen}>
+            <DialogTrigger asChild>
+              <Button variant="outline" className="flex-1 sm:flex-initial">
+                <Upload className="h-4 w-4 mr-2" />
+                엑셀 업로드
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="max-w-lg">
+              <DialogHeader>
+                <DialogTitle>이벤트 엑셀 업로드</DialogTitle>
+                <DialogDescription>엑셀 파일로 여러 이벤트를 한 번에 추가할 수 있습니다</DialogDescription>
+              </DialogHeader>
+              <div className="space-y-4 py-4">
+                <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
+                  <div className="flex gap-2">
+                    <AlertCircle className="h-5 w-5 text-blue-600 flex-shrink-0 mt-0.5" />
+                    <div className="text-sm text-blue-900">
+                      <p className="font-medium mb-2">업로드 형식 안내</p>
+                      <ul className="space-y-1 text-xs">
+                        <li>• 이벤트명, 타입, 상태, 시작일, 종료일, 참가자, 완료율, 인증수 컬럼 필요</li>
+                        <li>• 타입: 온라인, 오프라인, LIVE</li>
+                        <li>• 상태: 준비중, 모집중, 진행중, 종료</li>
+                        <li>• 날짜 형식: YYYY-MM-DD</li>
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+
                 <div className="space-y-2">
-                  <Label htmlFor="type">이벤트 타입</Label>
-                  <Select>
-                    <SelectTrigger id="type">
-                      <SelectValue placeholder="타입 선택" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="online">온라인</SelectItem>
-                      <SelectItem value="offline">오프라인</SelectItem>
-                      <SelectItem value="live">LIVE</SelectItem>
-                    </SelectContent>
-                  </Select>
+                  <Label>엑셀 파일 선택</Label>
+                  <div className="flex gap-2">
+                    <Input
+                      type="file"
+                      accept=".xlsx,.xls"
+                      onChange={handleFileUpload}
+                      className="flex-1"
+                    />
+                  </div>
+                  {uploadedFileName && (
+                    <p className="text-sm text-gray-500">선택된 파일: {uploadedFileName}</p>
+                  )}
+                </div>
+
+                <div className="pt-4 border-t">
+                  <Button
+                    variant="outline"
+                    className="w-full"
+                    onClick={handleDownloadTemplate}
+                  >
+                    <Download className="h-4 w-4 mr-2" />
+                    템플릿 다운로드
+                  </Button>
+                </div>
+              </div>
+            </DialogContent>
+          </Dialog>
+          <Dialog>
+            <DialogTrigger asChild>
+              <Button className="flex-1 sm:flex-initial">
+                <Plus className="h-4 w-4 mr-2" />
+                이벤트 생성
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+              <DialogHeader>
+                <DialogTitle>새 이벤트 생성</DialogTitle>
+                <DialogDescription>새로운 러닝 이벤트를 생성합니다</DialogDescription>
+              </DialogHeader>
+              <div className="space-y-4 py-4">
+                <div className="space-y-2">
+                  <Label htmlFor="title">이벤트 제목</Label>
+                  <Input id="title" placeholder="이벤트 제목을 입력하세요" />
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="type">이벤트 타입</Label>
+                    <Select>
+                      <SelectTrigger id="type">
+                        <SelectValue placeholder="타입 선택" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="online">온라인</SelectItem>
+                        <SelectItem value="offline">오프라인</SelectItem>
+                        <SelectItem value="live">LIVE</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="limit">참가 인원 제한</Label>
+                    <Input id="limit" type="number" placeholder="0 (무제한)" />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="startDate">시작일</Label>
+                    <Input id="startDate" type="date" />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="endDate">종료일</Label>
+                    <Input id="endDate" type="date" />
+                  </div>
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="limit">참가 인원 제한</Label>
-                  <Input id="limit" type="number" placeholder="0 (무제한)" />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="startDate">시작일</Label>
-                  <Input id="startDate" type="date" />
+                  <Label htmlFor="description">설명</Label>
+                  <Textarea
+                    id="description"
+                    placeholder="이벤트 설명을 입력하세요"
+                    rows={4}
+                  />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="endDate">종료일</Label>
-                  <Input id="endDate" type="date" />
+                  <Label>인증 방식</Label>
+                  <div className="flex gap-4">
+                    <label className="flex items-center gap-2">
+                      <input type="checkbox" className="rounded" />
+                      <span className="text-sm">사진</span>
+                    </label>
+                    <label className="flex items-center gap-2">
+                      <input type="checkbox" className="rounded" />
+                      <span className="text-sm">영상</span>
+                    </label>
+                    <label className="flex items-center gap-2">
+                      <input type="checkbox" className="rounded" />
+                      <span className="text-sm">3D 루트</span>
+                    </label>
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="reward">리워드</Label>
+                  <Input id="reward" placeholder="리워드 내용" />
                 </div>
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="description">설명</Label>
-                <Textarea
-                  id="description"
-                  placeholder="이벤트 설명을 입력하세요"
-                  rows={4}
-                />
+              <div className="flex justify-end gap-2">
+                <Button variant="outline">취소</Button>
+                <Button>생성하기</Button>
               </div>
-              <div className="space-y-2">
-                <Label>인증 방식</Label>
-                <div className="flex gap-4">
-                  <label className="flex items-center gap-2">
-                    <input type="checkbox" className="rounded" />
-                    <span className="text-sm">사진</span>
-                  </label>
-                  <label className="flex items-center gap-2">
-                    <input type="checkbox" className="rounded" />
-                    <span className="text-sm">영상</span>
-                  </label>
-                  <label className="flex items-center gap-2">
-                    <input type="checkbox" className="rounded" />
-                    <span className="text-sm">3D 루트</span>
-                  </label>
-                </div>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="reward">리워드</Label>
-                <Input id="reward" placeholder="리워드 내용" />
-              </div>
-            </div>
-            <div className="flex justify-end gap-2">
-              <Button variant="outline">취소</Button>
-              <Button>생성하기</Button>
-            </div>
-          </DialogContent>
-        </Dialog>
+            </DialogContent>
+          </Dialog>
+        </div>
       </div>
 
       {/* Filters */}
